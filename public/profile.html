@@ -30,10 +30,12 @@
         .progress { height: 100%; width: 0%; background: linear-gradient(to right, #6a11cb, #2575fc); border-radius: 10px; }
         .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-top: 15px; }
         .input-group input, .input-group textarea, .input-group select { width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 5px; }
-        .btn { padding: 10px 15px; border: none; background: #6a11cb; color: white; border-radius: 5px; cursor: pointer; margin-top: 10px; }
+        .btn { padding: 10px 15px; border: none; background: #6a11cb; color: white; border-radius: 5px; cursor: pointer; margin-top: 10px; width: 100%; }
         .job { padding: 15px; border-bottom: 1px solid #eee; }
         .job:hover { background: #f9f9f9; }
         .readonly-field { background-color: #f0f0f0; cursor: not-allowed; }
+        .file-label { margin-top: 10px; display: block; font-weight: bold; }
+        .file-input { margin-top: 5px; margin-bottom: 10px; }
         @media(max-width:900px) { .sidebar { display: none; } .main { margin-left: 0; width: 100%; } .info-grid { grid-template-columns: 1fr; } }
     </style>
 </head>
@@ -45,7 +47,7 @@
             <li>Profile</li>
             <li><a href="search.html">🔍 Search</a></li>
             <li>Applied Jobs</li>
-            <li>Upload Resume</li>
+            <li id="resumeLi">📄 Upload Resume</li>
             <li><a href="#" id="logoutBtn">🚪 Logout</a></li>
         </ul>
     </div>
@@ -58,14 +60,15 @@
                     <div>
                         <h2 id="headerName">Student Name</h2>
                         <p id="headerEmail">student@email.com</p>
-                        <input type="file" onchange="loadImage(event)">
+                        <label class="file-label">Profile Picture:</label>
+                        <input type="file" id="profilePicInput" accept="image/*" class="file-input">
                     </div>
                 </div>
                 <h3>Profile Completion</h3>
                 <div class="progress-bar"><div class="progress" id="progress"></div></div>
                 <div class="info-grid" id="profileForm">
                     <div class="input-group"><input type="text" id="fullName" placeholder="Full Name" oninput="updateProgress()"></div>
-                    <div class="input-group"><input type="email" id="email" placeholder="Email" class="readonly-field" readonly disabled oninput="updateProgress()"></div>
+                    <div class="input-group"><input type="email" id="email" placeholder="Email" class="readonly-field" readonly disabled></div>
                     <div class="input-group"><input type="text" id="phone" placeholder="Phone" oninput="updateProgress()"></div>
                     <div class="input-group">
                         <select id="experienceLevel" onchange="updateProgress()">
@@ -78,21 +81,17 @@
                     <div class="input-group"><input type="text" id="preferredJob" placeholder="Preferred Job" oninput="updateProgress()"></div>
                 </div>
                 <textarea id="workExperience" placeholder="Work Experience" style="width:100%; margin-top:10px;" oninput="updateProgress()"></textarea>
-                <br><label>Upload Resume:</label><input type="file" id="resume" onchange="updateProgress()"><br>
+                <br>
+                <label class="file-label">Resume (PDF, DOC, DOCX):</label>
+                <input type="file" id="resumeInput" accept=".pdf,.doc,.docx" class="file-input">
+                <div id="resumeStatus" style="margin-top: 5px; font-size: 12px;"></div>
                 <button class="btn" id="saveProfileBtn">Save Profile</button>
             </div>
             <div class="card"><h3>Job Matches For You</h3><div class="job">Part-time Retail Assistant</div><div class="job">Library Assistant</div><div class="job">Campus IT Support</div><div class="job">Customer Service Associate</div></div>
         </div>
     </div>
     <script>
-        function loadImage(event) { document.getElementById('profilePic').src = URL.createObjectURL(event.target.files[0]); }
-        function updateProgress() {
-            let inputs = document.querySelectorAll('#profileForm input[type=text], #profileForm input[type=email], #profileForm textarea, #profileForm select');
-            let filled = 0;
-            inputs.forEach(input => { if (input.value.trim() !== '') filled++; });
-            let progress = (filled / inputs.length) * 100;
-            document.getElementById('progress').style.width = progress + '%';
-        }
+        // Load user data
         (async function() {
             const sessionRes = await fetch('/api/session');
             const sessionData = await sessionRes.json();
@@ -107,25 +106,82 @@
                 document.getElementById('workExperience').value = user.workExperience || '';
                 document.getElementById('headerName').innerText = user.fullName || 'Student Name';
                 document.getElementById('headerEmail').innerText = user.email || 'student@email.com';
+                if (user.profilePicture) {
+                    document.getElementById('profilePic').src = user.profilePicture;
+                }
+                if (user.resume) {
+                    updateSidebarResumeLink(user.resume);
+                    document.getElementById('resumeStatus').innerHTML = '<span style="color:green;">✔ Resume uploaded. You can upload a new one to replace.</span>';
+                }
                 updateProgress();
             } else alert('Failed to load profile');
         })();
+
+        function updateProgress() {
+            let inputs = document.querySelectorAll('#profileForm input[type=text], #profileForm input[type=email], #profileForm textarea, #profileForm select');
+            let filled = 0;
+            inputs.forEach(input => { if (input.value.trim() !== '') filled++; });
+            let progress = (filled / inputs.length) * 100;
+            document.getElementById('progress').style.width = progress + '%';
+        }
+
+        function updateSidebarResumeLink(resumePath) {
+            const resumeLi = document.getElementById('resumeLi');
+            if (resumeLi) {
+                resumeLi.innerHTML = `<a href="${resumePath}" target="_blank">📄 View Resume</a>`;
+            }
+        }
+
+        // Save all profile data (text + files) in one request
         document.getElementById('saveProfileBtn').addEventListener('click', async () => {
             const fullName = document.getElementById('fullName').value;
             const phone = document.getElementById('phone').value;
             const experienceLevel = document.getElementById('experienceLevel').value;
             const workExperience = document.getElementById('workExperience').value;
-            const res = await fetch('/api/user', {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ fullName, phone, experienceLevel, workExperience })
-            });
-            if (res.ok) {
-                alert('Profile updated successfully');
-                document.getElementById('headerName').innerText = fullName || 'Student Name';
-                updateProgress();
-            } else alert('Update failed');
+            const profilePicFile = document.getElementById('profilePicInput').files[0];
+            const resumeFile = document.getElementById('resumeInput').files[0];
+
+            const formData = new FormData();
+            formData.append('fullName', fullName);
+            formData.append('phone', phone);
+            formData.append('experienceLevel', experienceLevel);
+            formData.append('workExperience', workExperience);
+            if (profilePicFile) formData.append('profilePic', profilePicFile);
+            if (resumeFile) formData.append('resume', resumeFile);
+
+            try {
+                const res = await fetch('/api/user/save', {
+                    method: 'POST',
+                    body: formData
+                });
+                const updatedUser = await res.json();
+                if (res.ok) {
+                    alert('Profile saved successfully!');
+                    // Update header name and email if changed
+                    document.getElementById('headerName').innerText = updatedUser.fullName || 'Student Name';
+                    document.getElementById('headerEmail').innerText = updatedUser.email || 'student@email.com';
+                    // Update profile picture if a new one was uploaded
+                    if (updatedUser.profilePicture) {
+                        document.getElementById('profilePic').src = updatedUser.profilePicture + '?t=' + new Date().getTime();
+                    }
+                    // Update resume link if a new resume was uploaded
+                    if (updatedUser.resume) {
+                        updateSidebarResumeLink(updatedUser.resume);
+                        document.getElementById('resumeStatus').innerHTML = '<span style="color:green;">✔ Resume uploaded. You can upload a new one to replace.</span>';
+                    }
+                    // Clear file inputs so they don't resend the same files accidentally
+                    document.getElementById('profilePicInput').value = '';
+                    document.getElementById('resumeInput').value = '';
+                    updateProgress();
+                } else {
+                    alert(updatedUser.error || 'Save failed');
+                }
+            } catch (err) {
+                alert('Network error');
+            }
         });
+
+        // Logout
         document.getElementById('logoutBtn').addEventListener('click', async (e) => {
             e.preventDefault();
             try {
@@ -133,9 +189,7 @@
                 const data = await res.json();
                 if (res.ok) window.location.href = data.redirect;
                 else alert('Logout failed');
-            } catch (err) {
-                alert('Network error during logout');
-            }
+            } catch (err) { alert('Network error during logout'); }
         });
     </script>
 </body>
